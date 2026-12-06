@@ -1,10 +1,10 @@
-import { useRef, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import {
   categories,
-  initialTransactions,
   metrics,
   navigationItems,
 } from '../data/dashboardData.js'
+import { fetchTransactions, uploadTransactions } from '../api/transactions.js'
 import './Dashboard.css'
 
 function Sidebar({ activeItem, onNavigate }) {
@@ -115,31 +115,47 @@ function CategoryBreakdown() {
   )
 }
 
-function RecentTransactions({ transactions }) {
+function RecentTransactions({ transactions, isLoading, error }) {
   return (
-    <article className="panel transactions-panel">
+    <article aria-busy={isLoading} className="panel transactions-panel">
       <h2 className="panel-title">Recent transactions</h2>
-      <ul className="transaction-list">
-        {transactions.slice(0, 4).map((transaction, index) => (
-          <li className="transaction-row" key={`${transaction.merchant}-${index}`}>
-            <span className={`transaction-icon ${transaction.color}`} aria-hidden="true" />
-            <span className="transaction-description">
-              <strong>{transaction.merchant}</strong>
-              <small>{transaction.category}</small>
-            </span>
-            <strong
-              className={`transaction-amount${transaction.amount > 0 ? ' amount-positive' : ''}`}
+      {isLoading ? (
+        <p className="transactions-state" role="status">
+          <span aria-hidden="true" className="loading-spinner" />
+          Loading transactions…
+        </p>
+      ) : error ? (
+        <p className="transactions-state transactions-error" role="alert">
+          {error}
+        </p>
+      ) : transactions.length ? (
+        <ul className="transaction-list">
+          {transactions.slice(0, 4).map((transaction, index) => (
+            <li
+              className="transaction-row"
+              key={transaction.transactionId ?? `${transaction.merchant}-${index}`}
             >
-              {transaction.amount > 0 ? '+' : '−'}
-              {new Intl.NumberFormat('en-IN', {
-                style: 'currency',
-                currency: 'INR',
-                maximumFractionDigits: 0,
-              }).format(Math.abs(transaction.amount))}
-            </strong>
-          </li>
-        ))}
-      </ul>
+              <span className={`transaction-icon ${transaction.color}`} aria-hidden="true" />
+              <span className="transaction-description">
+                <strong>{transaction.merchant}</strong>
+                <small>{transaction.category}</small>
+              </span>
+              <strong
+                className={`transaction-amount${transaction.amount > 0 ? ' amount-positive' : ''}`}
+              >
+                {transaction.amount > 0 ? '+' : '−'}
+                {new Intl.NumberFormat('en-IN', {
+                  style: 'currency',
+                  currency: 'INR',
+                  maximumFractionDigits: 0,
+                }).format(Math.abs(transaction.amount))}
+              </strong>
+            </li>
+          ))}
+        </ul>
+      ) : (
+        <p className="transactions-state">No transactions found for this date range.</p>
+      )}
     </article>
   )
 }
@@ -251,13 +267,68 @@ function TransactionDialog({ onClose, onSave }) {
 
 function Dashboard() {
   const [activeItem, setActiveItem] = useState('Dashboard')
-  const [transactions, setTransactions] = useState(initialTransactions)
+  const [transactions, setTransactions] = useState([])
+  const [isLoadingTransactions, setIsLoadingTransactions] = useState(true)
+  const [transactionsError, setTransactionsError] = useState('')
+  const [isUploading, setIsUploading] = useState(false)
+  const [importMessage, setImportMessage] = useState('')
   const [isDialogOpen, setIsDialogOpen] = useState(false)
   const fileInputRef = useRef(null)
+
+  async function loadTransactions(signal) {
+    setIsLoadingTransactions(true)
+    setTransactionsError('')
+    try {
+      const fetchedTransactions = await fetchTransactions(signal)
+      setTransactions(fetchedTransactions)
+      return true
+    } catch (error) {
+      if (error.name === 'AbortError') return false
+      setTransactionsError(error.message || 'Unable to load transactions.')
+      return false
+    } finally {
+      if (!signal?.aborted) setIsLoadingTransactions(false)
+    }
+  }
+
+  useEffect(() => {
+    const controller = new AbortController()
+    fetchTransactions(controller.signal)
+      .then((fetchedTransactions) => {
+        if (!controller.signal.aborted) setTransactions(fetchedTransactions)
+      })
+      .catch((error) => {
+        if (!controller.signal.aborted) {
+          setTransactionsError(error.message || 'Unable to load transactions.')
+        }
+      })
+      .finally(() => {
+        if (!controller.signal.aborted) setIsLoadingTransactions(false)
+      })
+    return () => controller.abort()
+  }, [])
 
   function addTransaction(transaction) {
     setTransactions((currentTransactions) => [transaction, ...currentTransactions])
     setIsDialogOpen(false)
+  }
+
+  async function handleFileUpload(file) {
+    setIsUploading(true)
+    setImportMessage('')
+    try {
+      await uploadTransactions(file)
+      const refreshed = await loadTransactions()
+      setImportMessage(
+        refreshed
+          ? `${file.name} uploaded successfully.`
+          : `${file.name} uploaded, but transactions could not be refreshed.`,
+      )
+    } catch (error) {
+      setImportMessage(error.message || 'Unable to upload the CSV file.')
+    } finally {
+      setIsUploading(false)
+    }
   }
 
   return (
@@ -276,7 +347,7 @@ function Dashboard() {
               className="visually-hidden"
               onChange={(event) => {
                 const file = event.target.files?.[0]
-                if (file) window.alert(`${file.name} selected. CSV import is not available yet.`)
+                if (file) handleFileUpload(file)
                 event.target.value = ''
               }}
               ref={fileInputRef}
@@ -285,10 +356,11 @@ function Dashboard() {
             />
             <button
               className="button button-secondary"
+              disabled={isUploading}
               onClick={() => fileInputRef.current?.click()}
               type="button"
             >
-              Import CSV
+              {isUploading ? 'Uploading…' : 'Import CSV'}
             </button>
             <button
               className="button button-primary"
@@ -299,6 +371,11 @@ function Dashboard() {
             </button>
           </div>
         </header>
+        {importMessage && (
+          <p className="import-message" role="status">
+            {importMessage}
+          </p>
+        )}
 
         <section aria-label="Monthly summary" className="metrics-grid">
           {metrics.map((metric) => (
@@ -311,7 +388,11 @@ function Dashboard() {
         <section aria-label="Spending details" className="details-grid">
           <CategoryBreakdown />
           <div aria-hidden="true" className="details-spacer" />
-          <RecentTransactions transactions={transactions} />
+          <RecentTransactions
+            error={transactionsError}
+            isLoading={isLoadingTransactions}
+            transactions={transactions}
+          />
           <ExpenseAssistant />
         </section>
       </main>

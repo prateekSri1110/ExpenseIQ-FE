@@ -129,6 +129,11 @@
   outline-offset: 2px;
 }
 
+.button:disabled {
+  cursor: wait;
+  opacity: 0.7;
+}
+
 .button-primary {
   background: #2ed2a0;
   color: #07261c;
@@ -356,6 +361,44 @@
   margin: 9px 0 0;
   padding: 0;
   list-style: none;
+}
+
+.transactions-state,
+.import-message {
+  color: #9da8ba;
+  font-size: 9px;
+  line-height: 1.5;
+}
+
+.transactions-state {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  margin: 14px 0 0;
+}
+
+.transactions-error {
+  color: #ff8a9d;
+}
+
+.import-message {
+  margin: -4px 0 10px;
+}
+
+.loading-spinner {
+  width: 12px;
+  height: 12px;
+  flex: 0 0 auto;
+  border: 2px solid #354354;
+  border-top-color: #2ed2a0;
+  border-radius: 50%;
+  animation: spinner-rotate 700ms linear infinite;
+}
+
+@keyframes spinner-rotate {
+  to {
+    transform: rotate(360deg);
+  }
 }
 
 .transaction-row {
