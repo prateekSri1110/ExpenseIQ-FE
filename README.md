@@ -1,16 +1,25 @@
 # React + Vite
 
-This template provides a minimal setup to get React working in Vite with HMR and some ESLint rules.
+## Authentication API
 
-Currently, two official plugins are available:
+The frontend expects the Spring API to be available at `http://localhost:8080` by
+default. Set `VITE_API_BASE_URL` to override the API origin.
 
-- [@vitejs/plugin-react](https://github.com/vitejs/vite-plugin-react/blob/main/packages/plugin-react) uses [Oxc](https://oxc.rs)
-- [@vitejs/plugin-react-swc](https://github.com/vitejs/vite-plugin-react/blob/main/packages/plugin-react-swc) uses [SWC](https://swc.rs/)
+- `POST /api/auth/register` accepts
+  `{ "name": "...", "email": "...", "password": "...", "phoneNumber": "..." }`.
+  This public endpoint does not require a JWT and does not return one; after
+  registration, the frontend returns the user to the login form.
+- `POST /api/auth/login` accepts `{ "email": "...", "password": "..." }`. This
+  endpoint is public and does not require an existing JWT. On success it returns
+  a JWT as `{ "token": "..." }`, `{ "accessToken": "..." }`, or in the backend
+  response wrapper at `{ "body": { "accessToken": "..." } }`.
+- `POST /logout` is called with the current bearer token when the user logs out.
+- Protected transaction endpoints accept the token in
+  `Authorization: Bearer <token>`, return transaction arrays in the `body`
+  property, and return `401 Unauthorized` for expired or invalid tokens.
 
-## React Compiler
-
-The React Compiler is not enabled on this template because of its impact on dev & build performances. To add it, see [this documentation](https://react.dev/learn/react-compiler/installation).
-
-## Expanding the ESLint configuration
-
-If you are developing a production application, we recommend using TypeScript with type-aware lint rules enabled. Check out the [TS template](https://github.com/vitejs/vite/tree/main/packages/create-vite/template-react-ts) for information on how to integrate TypeScript and [`typescript-eslint`](https://typescript-eslint.io) in your project.
+The frontend persists the JWT in local storage, attaches it to transaction API
+requests, and returns to the login screen when it expires or a protected request
+returns `401`. The Spring Security, BCrypt, and JWT-issuing backend must be
+implemented in the Spring application; this repository contains only the React
+frontend.

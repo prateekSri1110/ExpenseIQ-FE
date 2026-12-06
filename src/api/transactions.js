@@ -1,4 +1,7 @@
-const TRANSACTIONS_URL = 'http://localhost:8080/api/transactions'
+import { apiFetch } from './apiFetch.js'
+import { API_BASE_URL } from './auth.js'
+
+const TRANSACTIONS_URL = `${API_BASE_URL}/api/transactions`
 
 const DATE_RANGE = {
   startDate: '2026-08-01',
@@ -39,17 +42,27 @@ function normalizeTransaction(transaction) {
 
 export async function fetchTransactions(signal) {
   const query = new URLSearchParams(DATE_RANGE)
-  const response = await fetch(`${TRANSACTIONS_URL}?${query}`, { signal })
+  const response = await apiFetch(`${TRANSACTIONS_URL}?${query}`, { signal })
   if (!response.ok) {
     throw new Error(await getErrorMessage(response))
   }
 
-  const data = await response.json()
+  const result = await response.json()
+  const data = Array.isArray(result) ? result : result?.body
   if (!Array.isArray(data)) {
-    throw new Error('The transactions response must be an array.')
+    throw new Error('The transactions response body must be an array.')
   }
 
-  return data
+  const seenTransactionIds = new Set()
+  const uniqueTransactions = data.filter((transaction) => {
+    if (transaction.transactionId == null) return true
+    const transactionId = String(transaction.transactionId)
+    if (seenTransactionIds.has(transactionId)) return false
+    seenTransactionIds.add(transactionId)
+    return true
+  })
+
+  return uniqueTransactions
     .map(normalizeTransaction)
     .sort((first, second) =>
       `${second.date ?? ''} ${second.time ?? ''}`.localeCompare(
@@ -62,7 +75,7 @@ export async function uploadTransactions(file) {
   const formData = new FormData()
   formData.append('file', file)
 
-  const response = await fetch(`${TRANSACTIONS_URL}/upload`, {
+  const response = await apiFetch(`${TRANSACTIONS_URL}/upload`, {
     method: 'POST',
     body: formData,
   })
